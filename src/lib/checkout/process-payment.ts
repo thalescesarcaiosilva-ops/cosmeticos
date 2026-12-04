@@ -11,6 +11,7 @@ import {
 import { assertOrderAccess, OrderAccessError } from '@/lib/checkout/order-access'
 import { calcInstallmentTotal } from '@/lib/payment/installment-rates'
 import { buildInstallmentTable } from '@/lib/payment/installment-table'
+import { paymentDescription } from '@/lib/payment/payment-description'
 import { getCheckoutPaymentSettings, getPaymentSettings } from '@/lib/payment/queries'
 import {
   createPayoutBrCardTransaction,
@@ -35,7 +36,6 @@ import {
   VenoError,
 } from '@/lib/veno/client'
 import { buildPixQrImage, resolvePixExpiration } from '@/lib/veno/pix'
-import { assertVenoProductsSum, buildVenoProducts } from '@/lib/veno/products'
 import type {
   CheckoutCustomerInput,
   CheckoutShippingAddressInput,
@@ -311,24 +311,21 @@ export async function processPixCheckout(params: CheckoutInput) {
 
   try {
     const amountCents = toCents(order.total)
-    const products = assertVenoProductsSum(
-      buildVenoProducts({
-        lines: availableLines.map((line) => ({
-          productId: line.productId,
-          name: line.name,
-          quantity: line.quantity,
-          lineTotalReais: Number(line.displayLineTotal ?? line.lineTotal),
-        })),
-        shippingReais: order.shipping_price,
-        totalCents: amountCents,
-      }),
-      amountCents
-    )
+    // Nome padronizado só na requisição do gateway; nunca o produto real.
+    const maskedName = paymentDescription(order.id, order.total)
+    const products = [
+      {
+        external_ref: 'item-1',
+        name: maskedName,
+        price: amountCents,
+        quantity: 1,
+      },
+    ]
 
     const addr = params.shippingAddress
     const pix = await createVenoPix({
       amount: amountCents,
-      description: buildPixDescription(availableLines),
+      description: maskedName,
       externalId: order.id,
       callbackUrl: `${siteUrl.replace(/\/+$/, '')}/api/webhooks/veno`,
       payer: {
